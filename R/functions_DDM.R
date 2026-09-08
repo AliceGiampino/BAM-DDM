@@ -2,10 +2,7 @@
 #  functions_DDM.R  —  BAM-DDM  (Bayesian finite-mixture Drift-Diffusion Model)
 #  Full-race version: adds ddm_likelihood_race() (eq. 2 of the paper — own
 #  cell density x product of competitor-cell survival probabilities) and
-#  uses it in Step 4 (cluster-allocation Gibbs step), which previously only
-#  scored the observed cell's own density. update_boundary()/delta update
-#  (Steps 3 and 7) keep the "decision==d filter removed" fix from the
-#  previous patch — see CHANGELOG at bottom for the full history.
+#  uses it in Step 4 (cluster-allocation Gibbs step)
 # =============================================================================
 
 library(rtdists)
@@ -44,12 +41,6 @@ ddm_likelihood <- function(y, delta, tau, b, decision_index = NULL) {
 #  rtdists' CDF, again coded "upper" (i.e. the probability that accumulator
 #  d' would itself have already hit its own boundary by time rt, regardless
 #  of what was actually observed) and then complemented.
-#
-#  This is the function that was MISSING from both the cluster-allocation
-#  Gibbs step (functions_DDM.R Step 4) and the two-stage competitor
-#  (competitors.R neg_loglik_subject): both previously only ever scored the
-#  observed cell's own density, never the competing accumulators' survival,
-#  so neither ever penalised/rewarded how "close" the race was.
 #
 #  @param y              c(rt, response) for this trial
 #  @param delta_cell     length-D vector, drift of each candidate response
@@ -436,12 +427,6 @@ mcmc_iteration <- function(params, data, hyper, proposal_sd,
   
   # ----------------------------------------------------------
   # 4. Update cluster assignments c_i  (Gibbs, log-sum-exp)
-  #
-  #  [FIXED] Now uses ddm_likelihood_race() (full eq. 2: own-cell density
-  #  x product of competitor-cell survival probabilities), instead of only
-  #  scoring the observed cell's own density. For each trial we need the
-  #  (delta, b) of every candidate response d'=1..D for that trial's
-  #  stimulus s, not just the observed cell x_idx.
   # ----------------------------------------------------------
   for (i in 1:hyper$N) {
     idx_i     <- which(data$subject == i)
@@ -633,22 +618,4 @@ adaptive_tuning <- function(acceptance_tracker, proposal_sd, target_rate = 0.3,
   new_proposal_sd
 }
 
-# =============================================================================
-#  CHANGELOG
-#  1. ddm_likelihood_race() [NEW]: scores the full race likelihood of
-#     eq. (2) — own-cell density x product of competitor-cell survival
-#     probabilities 1-G(t|.), via pdiffusion(). Used in Step 4.
-#  2. mcmc_iteration(), Step 4 (cluster allocation): now uses
-#     ddm_likelihood_race() instead of ddm_likelihood() on the observed
-#     cell alone — the previously flagged KNOWN REMAINING ISSUE is fixed.
-#  3. update_boundary(), Step 3 (delta update): "& data$decision == d"
-#     filter removed (carried over from previous patch) — lets
-#     ddm_likelihood() score both "won" and "lost" trials for a cell.
-#  4. ddm_likelihood(): response==1 special case removed (carried over) —
-#     both response==1 and response==2 matched consistently against
-#     decision_index.
-#  5. mh_accept(), update_boundary_shape() clamps: NaN-safety (carried
-#     over, unchanged).
-#  6. adaptive_tuning(): per-parameter proposal-SD bounds (carried over,
-#     unchanged).
 # =============================================================================

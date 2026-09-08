@@ -61,7 +61,7 @@ install.packages(c(
    data from `data-raw/` (override with `Sys.setenv(BAMDDM_DATA_DIR=...)`)
    and saves output to `results/` (override with `BAMDDM_RESULTS_DIR`).
    **Expected runtime**: ⚠️ depends heavily on the number of trials in the
-   filtered dataset — in a reference run, ~35 min per 100 iterations out of
+   filtered dataset — in a reference run, ~30 min per 100 iterations out of
    10,000 total iterations (K=10), so several hours.  `scripts/plot_sim_data.R` — generates the illustrative figures (Fig. 1-2)
 
 ## Reproducibility notes
@@ -76,4 +76,4 @@ install.packages(c(
 
 ## License
 
-TBD before the repo is made public.
+MIT — see [`LICENSE`](LICENSE). 

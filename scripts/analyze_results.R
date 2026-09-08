@@ -160,8 +160,7 @@ summarize_by_scenario <- function(df) {
   
   # TPR_*/F1_* are structurally undefined (NaN/NA, not missing data) for
   # scenarios with no true positives by design (beta_k = 0 for all k, e.g.
-  # continuous_trait): every replicate has tp+fn = 0. Label this explicitly
-  # instead of leaving a bare NaN that reads like a computation failure.
+  # continuous_trait): every replicate has tp+fn = 0. 
   undefined_metric <- out$metric %in% c("TPR_bamddm", "F1_bamddm", "TPR_hier", "F1_hier") &
     is.nan(out$mean)
   out$note <- ifelse(undefined_metric,
@@ -360,16 +359,9 @@ make_runtime_table_bamddm <- function(df, unit = c("minutes", "seconds"), tex_fi
   tbl
 }
 
-#' Compact appendix version: MEDIAN runtime only, per scenario. Preferred
-#' over the mean-based table above when a scenario's runtime distribution
-#' is heavily right-skewed (e.g. single_hier: mean 659.8 vs median 409.4
-#' min, driven by the same chains that show poor label-vector mixing --
-#' the mean gets pulled up by a handful of very long/exploratory runs, the
-#' median doesn't).
+#' Compact appendix version: MEDIAN runtime only, per scenario. 
 #'
-#' `replicate_filter`: optional named list, e.g.
-#'   list(single_hier = c(3,4,7,9,10,11,13,15,19,21,24,25,27,29))
-#' restricting which replicate numbers are included for a given scenario.
+#' `replicate_filter`: optional named list
 make_runtime_table_median <- function(df, unit = c("minutes", "seconds"), tex_file = NULL,
                                       replicate_filter = list()) {
   unit <- match.arg(unit)
@@ -406,12 +398,7 @@ make_runtime_table_median <- function(df, unit = c("minutes", "seconds"), tex_fi
   tbl
 }
 
-#' Groups runtimes into ~band_width_min-wide bands and prints the
-#' replicate composition of each band per scenario -- a quick check for
-#' queueing/contention artifacts (near-discrete bands at multiples of a
-#' base wall-clock unit) before reporting runtime numbers anywhere. Not
-#' called automatically by analyze_results(); run manually:
-#'   df <- load_all_results("sim_results"); check_runtime_bands(df)
+#' Groups runtimes into ~band_width_min-wide bands 
 check_runtime_bands <- function(df, band_width_min = 50) {
   scenarios <- unique(df$scenario)
   for (sc in scenarios) {

@@ -20,7 +20,7 @@ library(ggplot2)
 
 
 # =============================================================================
-# 1. DDM COMBINED - PROBABILITA'
+# 1. DDM COMBINED - Probability
 # =============================================================================
 
 plot_ddm_probability <- function(df) {
@@ -39,7 +39,7 @@ plot_ddm_probability <- function(df) {
   
   names(n_tot)[names(n_tot) == "rt"] <- "n_total"
   
-  # conteggio per decision
+  # counts per decision
   n_dec <- aggregate(
     rt ~ subject + block + stimulus + decision,
     data = df,
@@ -321,7 +321,7 @@ plot_ddm_example <- function(
   ]
   
   # -------------------------------------------------------
-  # percorsi
+  # paths
   # -------------------------------------------------------
   
   set.seed(seed_path)
@@ -350,7 +350,7 @@ plot_ddm_example <- function(
   )
   
   # -------------------------------------------------------
-  # linee medie
+  # mean
   # -------------------------------------------------------
   
   t_end <- max(paths$t)

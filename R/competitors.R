@@ -1,8 +1,6 @@
 # =============================================================================
 #  competitors.R  —  Competitor models for the BAM-DDM simulation study
-#  Full-race version: neg_loglik_subject() now uses ddm_likelihood_race()
-#  (functions_DDM.R) instead of scoring only the observed cell's own
-#  density, consistent with eq. (2) and with the fixed Step 4 Gibbs step.
+#  Full-race version uses ddm_likelihood_race() (functions_DDM.R) 
 #  Requires functions_DDM.R (for ddm_likelihood_race()) to be sourced first.
 # =============================================================================
 
@@ -57,13 +55,10 @@ choose_k_kmeans <- function(X, k_max = 6, sil_threshold = 0.05, nstart = 10, see
 #' Per-subject negative log-likelihood: tau, a single shared boundary b,
 #' and one drift value per (cell, block).
 #'
-#' [FIXED] Now scores the FULL race likelihood of eq. (2) via
+#' Scores the FULL race likelihood of eq. (2) via
 #' ddm_likelihood_race(): for each trial, the observed cell's density is
 #' multiplied by the survival probability of every competing accumulator
-#' (same stimulus s, different candidate response d'). Previously only the
-#' observed cell's own density was scored (the same underlying issue as
-#' the pre-fix Step 4 Gibbs step in functions_DDM.R), so the likelihood
-#' implicitly ignored how "close" the race was on each trial.
+#' (same stimulus s, different candidate response d'). 
 neg_loglik_subject <- function(theta, idx_i, data, nX, R) {
   tau <- theta[1]
   b   <- theta[2]
@@ -136,8 +131,6 @@ fit_two_stage <- function(data, dims, k_max = 6, seed = NULL) {
 # -----------------------------------------------------------------------
 #  Competitor B: single hierarchical regression DDM (HDDM/HDDMRegression
 #  style), obtained as the K=1 special case of the BAM-DDM engine.
-#  No changes needed here — inherits the Step 4 race-likelihood fix
-#  automatically via run_bamddm_chain() -> mcmc_iteration().
 # -----------------------------------------------------------------------
 
 fit_single_hier <- function(data, dims, p, n_iter = 3000, burnin = 1500,

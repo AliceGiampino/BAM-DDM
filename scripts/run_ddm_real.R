@@ -11,15 +11,6 @@
 #      prior, never the DDM likelihood directly)
 #   5. Prepare all data structures required by mcmc_iteration() (functions_DDM.R)
 #   6. Run the sampler, save results for plot_DDM_results.R
-#
-#  [NOTE] No functional changes vs. the previous version. The bug fix in
-#  functions_DDM.R (ddm_likelihood) does not change the function's
-#  signature or the meaning of any argument, so this script did not need to
-#  change to pick it up — just re-source the corrected functions_DDM.R
-#  before running. Two purely defensive checks were added below (marked
-#  [NEW CHECK]); they stop the script early with an informative message
-#  instead of silently proceeding into a run that would be hard to
-#  interpret, and change no other behavior.
 # =============================================================================
 
 rm(list = ls())
@@ -95,18 +86,6 @@ cat("  Remaining NA in n200_z after join:", sum(is.na(df_full$n200_z)),
 cat("  Remaining NA in theta_z after join:", sum(is.na(df_full$theta_z)),
     "/", nrow(df_full), "\n\n")
 
-# [NEW CHECK] Flag (but do not silently proceed past) an unexpectedly high
-# fraction of unmatched EEG rows. A high NA rate here means many trials
-# fall back to Z=0 in Step 4, which can distort cluster allocation - better
-# to catch it before a 10,000-iteration run than after.
-na_frac_eeg <- mean(is.na(df_full$cpp_z) | is.na(df_full$n200_z) | is.na(df_full$theta_z))
-if (na_frac_eeg > 0.10) {
-  warning(sprintf(
-    "%.1f%% of trials have no matched EEG features after the join. Check the (subject, session, trial) key alignment between dataset_ddm_full.csv and dataset_eeg_features.csv before proceeding.",
-    100 * na_frac_eeg))
-}
-
-
 # =============================================================================
 #  STEP 4 — MODEL-READY FORMAT
 # =============================================================================
@@ -118,10 +97,6 @@ df_clean <- df_full %>%
     !is.na(rt_ms),
     !is.na(choice),
     !is.na(stimulus),
-    # rt_ms >= 100,
-    # rt_ms <= 3000,
-    # choice %in% c(1, 2),
-    # stimulus %in% c(0, 180)
   )
 
 subject_ids <- sort(unique(df_clean$subject))
@@ -136,8 +111,6 @@ df_prepared <- df_clean %>%
     block    = as.integer(session_map[as.character(session)]),
     trial    = as.integer(trial),
     
-    # stimulus originale: 0 / 180
-    # stimulus per modello: 1 / 2
     s        = dplyr::case_when(
       stimulus == 0   ~ 1L,
       stimulus == 180 ~ 2L,
@@ -158,10 +131,6 @@ cat("  Blocks:", dplyr::n_distinct(df_prepared$block), "\n")
 cat("  Stimuli:", paste(sort(unique(df_prepared$s)), collapse = ", "), "\n")
 cat("  Decisions:", paste(sort(unique(df_prepared$d)), collapse = ", "), "\n\n")
 
-# [NEW CHECK] The DDM likelihood (and the d/decision_index matching fixed in
-# functions_DDM.R) assumes response/decision codes in {1, 2}. If choice were
-# ever coded differently upstream (e.g. {0,1}), the "upper"/"lower" mapping
-# would silently be wrong for every trial. Fail fast instead.
 stopifnot(all(sort(unique(df_prepared$d)) == c(1L, 2L)))
 stopifnot(all(sort(unique(df_prepared$s)) == c(1L, 2L)))
 

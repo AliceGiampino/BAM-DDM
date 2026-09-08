@@ -15,24 +15,6 @@
 #  times without re-fitting anything.
 #
 #  -----------------------------------------------------------------------
-#  PATCH NOTE (this version)
-#  -----------------------------------------------------------------------
-#  Scenario set changed (see simulate_data.R for the full rationale):
-#  "unstructured" was replaced by "continuous_trait", and a new
-#  "skewed_clusters" scenario was added; "single_hier" was kept but its
-#  true parameters were strengthened. Because "single_hier" now needs more
-#  subjects/trials to pin down its (now stronger, but still single-group)
-#  covariate signal precisely, this file adds a `scenario_overrides`
-#  mechanism: a named list, keyed by scenario name, of N/R/L/p overrides
-#  applied on top of the shared defaults for that scenario only. The
-#  default override bumps single_hier to N=40, L=60 (vs. the shared
-#  N=24, L=40) -- roughly 2.5x the observations of the other scenarios,
-#  so budget accordingly (see runtime note below). own_separated, own_weak,
-#  skewed_clusters, and continuous_trait all still run at the shared
-#  N=24, L=40 default and are unaffected by this mechanism unless you add
-#  entries for them too.
-#
-#  -----------------------------------------------------------------------
 #  A NOTE ON RUNTIME, READ BEFORE CHANGING THE DEFAULTS BELOW
 #  -----------------------------------------------------------------------
 #  Profiling the patched sampler (Rprof, see chat) shows essentially all
@@ -56,32 +38,13 @@
 #  this study needs 5 scenarios x n_replicates chains for BAM-DDM *and* for
 #  the single-hier competitor (the two-stage competitor is comparatively
 #  cheap: per-subject optim, no MCMC). The single_hier scenario's default
-#  N=40, L=60 override (see PATCH NOTE above) scales the N x R x L terms by
+#  N=40, L=60 scales the N x R x L terms by
 #  roughly 2.5x relative to the other four scenarios at their shared
 #  N=24, L=40 -- i.e. that scenario alone will cost roughly 2.5x what an
 #  own_separated/own_weak/skewed_clusters/continuous_trait replicate costs,
 #  for BOTH the BAM-DDM (K_fit=6) and single-hier (K=1) fits it requires.
 #  Reduce the override or n_replicates for single_hier specifically if that
 #  is more compute than you want to spend on it.
-#
-#  Practical implications, reflected in the defaults below:
-#    - K_fit defaults to 6, not the real application's 10. It is still
-#      comfortably above every scenario's true K0 (<=3 for the K0<=3
-#      scenarios; single_hier's K0=1; continuous_trait has no true K) and
-#      cuts the K-dependent term by ~40% relative to K=10; raise it back
-#      to 10 if you have the compute budget.
-#    - n_iter/burnin default to a moderate 3000/1500 rather than something
-#      larger; this is a choice about study cost, not a claim that the
-#      chain has converged at every scale -- check acceptance_rates and
-#      trace behavior on a few replicates before trusting a full run.
-#    - n_cores lets you parallelize across the (scenario, replicate) jobs
-#      with parallel::mclapply (fork-based; Unix/macOS only). On Windows,
-#      or with the parallel package unavailable, this silently falls back
-#      to sequential lapply.
-#    - Each replicate is wrapped in tryCatch so one pathological dataset
-#      cannot take down the whole run; failures are reported by message()
-#      and simply leave that .rds file missing (re-running the study later
-#      will retry only the missing ones).
 #
 #  THIS SCRIPT DOES NOT, BY ITSELF, RUN THE FULL 5 x 50 design -- that is
 #  expected to take from several hours to well over a day depending on your
@@ -97,13 +60,10 @@
 #  committing to a full run, the same way the original four were checked.
 # =============================================================================
 
-# setwd("G:/Il mio Drive/DDM")
-
-
 script_dir <- tryCatch(dirname(sys.frame(1)$ofile), error = function(e) ".")
 if (is.null(script_dir) || script_dir == "") script_dir <- "."
 source(file.path(script_dir, "functions_DDM.R"))
-source(file.path(script_dir, "simulate_data.R"))
+source(file.path(script_dir, "simulate_data_new.R"))
 source(file.path(script_dir, "fit_bamddm.R"))
 source(file.path(script_dir, "competitors.R"))
 

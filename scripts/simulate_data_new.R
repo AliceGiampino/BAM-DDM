@@ -1,8 +1,5 @@
 # =============================================================================
 #  simulate_data.R  —  Data generators for the BAM-DDM simulation study
-#  Patched version: replaces "unstructured" with "continuous_trait", adds
-#  "skewed_clusters", strengthens "single_hier". See PATCH NOTE below and
-#  the scenario list further down for the full rationale.
 # =============================================================================
 #
 #  GENERATIVE MECHANISM (read this before changing anything)
@@ -37,50 +34,6 @@
 #  Throughout we hard-code D = S = 2 (binary stimulus/response), matching
 #  both the paper's application and its simulation-study design.
 #
-#  -----------------------------------------------------------------------
-#  PATCH NOTE (this version)
-#  -----------------------------------------------------------------------
-#  The previous "single_hier" (K0=1) and "unstructured" (K0=N, i.i.d. per-
-#  subject truth) scenarios both give a degenerate TRUE partition (a single
-#  cluster, or all-singletons), which is exactly the edge case where ARI is
-#  either undefined-by-convention or flat at 0 regardless of how well any
-#  method is doing (see analyze_results.R's header note on VI). That's a
-#  property of comparing against a degenerate true partition, not evidence
-#  about model quality -- but it also meant these two scenarios weren't
-#  telling us much substantively. Changes:
-#    1. NEW "skewed_clusters": true K0=3, identical cluster geometry to
-#       own_separated, but the within-cluster shape of delta is skew-normal
-#       instead of Gaussian. Tests whether BAM-DDM's Normal-mixture
-#       assumption breaks under a shape (not location/scale) mismatch, and
-#       whether the two-stage/k-means competitor -- which never assumed
-#       Gaussian clusters to begin with -- is relatively more robust here.
-#    2. "unstructured" is REPLACED by "continuous_trait": no discrete
-#       clusters at all. Subject-level drift mean and boundary asymmetry
-#       are smooth functions of one continuous latent trait that is NOT one
-#       of the observed covariates Z (so Z carries no signal: true gamma=0
-#       everywhere). This is a genuine "no correctly specified model" null,
-#       richer than i.i.d. noise: neighboring subjects (in trait space) are
-#       genuinely similar, so a hard partition estimate is testing "how much
-#       does BAM-DDM invent spurious clean clusters out of a continuum",
-#       which is a more informative question than "can you recover N
-#       singletons" (which no method ever will, and shouldn't).
-#    3. "single_hier" is KEPT (still the data-generating analogue of the
-#       HDDMRegression-style competitor, still checks BAM-DDM doesn't
-#       over-cluster a truly unclustered dataset) but strengthened: the two
-#       active |beta| coefficients raised (0.6/-0.5 -> 0.9/-0.8) and the
-#       within-subject noise tightened (sigma2: 0.20 -> 0.12). It is also
-#       now run at a larger N/L than the shared default -- see
-#       scenario_overrides in run_simulation_study.R -- since a single
-#       hierarchical group only has one component's worth of subjects to
-#       pool over, so it needs more of them to pin down beta/PIP precisely.
-#       None of this fixes the fact that ARI/VI against a K0=1 truth is
-#       intrinsically uninformative -- only delta/tau/boundary RMSE and the
-#       PIP/F1 variable-selection metrics were the target of this change.
-#  Backward compatibility: simulate_core() gained an optional `skew_true`
-#  argument that defaults to all-zero, in which case it takes the exact
-#  same code path (plain rnorm(), same RNG draws) as before this patch, so
-#  own_separated / own_weak / single_hier are numerically unchanged at a
-#  given seed except for the single_hier constant changes described above.
 # =============================================================================
 
 library(rtdists)
@@ -255,21 +208,7 @@ simulate_core <- function(N, R, L, p, ci_true, alpha_true, beta_true,
 #                        structure (K0 = 1) -- the data-generating analogue
 #                        of the HDDM-style competitor, and a check for
 #                        whether BAM-DDM over-fits spurious clusters when
-#                        the truth has none. Compared to the original
-#                        version of this scenario, the covariate signal is
-#                        stronger (|beta| raised from {0.6,-0.5} to
-#                        {0.9,-0.8}) and the within-subject noise is
-#                        tighter (sigma2: 0.20 -> 0.12), and
-#                        run_simulation_study.R now runs this scenario at
-#                        N=40, L=60 instead of the shared N=24, L=40
-#                        default (see scenario_overrides there). This does
-#                        NOT fix the fact that ARI/VI-vs-partition is
-#                        meaningless at K0=1 -- that is intrinsic to having
-#                        a single true cluster, not a calibration issue --
-#                        but it gives delta/tau/boundary RMSE and the
-#                        PIP/F1 variable-selection metrics enough signal
-#                        and enough subjects to be informative instead of
-#                        noise-dominated.
+#                        the truth has none. 
 # -----------------------------------------------------------------------
 
 simulate_scenario <- function(scenario = c("own_separated", "own_weak", "skewed_clusters",
