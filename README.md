@@ -26,9 +26,7 @@ BAM-DDM/
 │   ├── run_ddm_real.R            fits the BAM-DDM to the real ds002739 data
 │   └── plot_sim_data.R           Fig. 1-2 of the paper (DDM illustration + simulated example)
 ├── data-raw/                    download instructions (no data version-controlled)
-├── results/                      .RData/.rds outputs (gitignored)
-├── figures/                      final .pdf figures (regenerable, gitignored)
-└── paper/                        LaTeX source, .bib, images
+ gitignored)
 ```
 
 ## Setup
