@@ -86,7 +86,7 @@ repository root:
 ```sh
 Rscript real_data/01_build_behavioral_dataset.R
 Rscript real_data/02_extract_eeg_features.R
-Rscript real_data/03_run_bamddm_real.R 332      # the chain reported in the paper
+Rscript real_data/03_run_bamddm_real.R 332      # the results reported in the paper
 Rscript real_data/04_plot_real.R 332            # figures of Section 5 and Appendix C
 Rscript real_data/05_run_competitors_real.R 332 # TS, SH and the tables of Appendix D
 ```
