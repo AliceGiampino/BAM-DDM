@@ -1,43 +1,28 @@
-# =============================================================
-# BAM-DDM .gitignore
-# Escluso di proposito: dati grezzi EEG e output pesanti del fit
-# (vedi README.md per come ottenerli/rigenerarli)
-# =============================================================
-
-# --- Dati grezzi (mai versionati: disponibili su OpenNeuro ds002739) ---
-data-raw/*.csv
-data-raw/*.set
-data-raw/*.edf
-data-raw/*.fif
-data-raw/eeg/
-data-raw/ds002739/
-
-# --- Output del fit MCMC: pesanti e/o non definitivi ---
-results/*.RData
-results/*.rds
+# Data are never committed: raw data are on OpenNeuro (ds002739), derived
+# data and fits are regenerated with the scripts (see README.md).
+data/
+data-raw/*
+!data-raw/README.md
+*.csv
+!results/simulation/*.csv
+*.mat
 *.RData
 *.rds
 
-# --- R generici ---
+# Outputs of the scripts
+output/
+log_chain_*.txt
+sim_results*/
+sim_analysis*/
+sim_smoke/
+
+# R
 .Rhistory
-.RData
 .Rproj.user/
-*.Rproj
 renv/library/
 renv/staging/
 
-# --- LaTeX build artifacts ---
-paper/*.aux
-paper/*.log
-paper/*.out
-paper/*.bbl
-paper/*.blg
-paper/*.synctex.gz
-paper/*.fdb_latexmk
-paper/*.fls
-paper/*.toc
-
-# --- OS / editor ---
+# OS / editor
 .DS_Store
 Thumbs.db
 .vscode/

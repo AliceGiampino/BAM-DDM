@@ -1,62 +1,60 @@
 # =============================================================================
-#  run_DDM_real.R  —  BAM-DDM on real ds002739 data
+#  03_run_bamddm_real.R  —  BAM-DDM on the ds002739 data (Section 5)
+#
+#  Drift prior N(alpha_k + beta_k'Z_i, sigma_k^2) (eq. 5), race-of-Wald-
+#  accumulators likelihood (eq. 1-2), sampler in R/functions_DDM.R.
+#  One chain per run; the paper reports the chain with seed 332.
+#
+#  Usage, from the repository root:
+#    Rscript real_data/03_run_bamddm_real.R 332
+#  Output: <DATA_DIR>/real_data_BAM_DDM_<seed>.RData
 #
 #  FULL PIPELINE:
-#   1. Load dataset_ddm_full.csv     (behavioral, EEG columns = NA)
-#   2. Load dataset_eeg_features.csv (trial-by-trial EEG features, df_eeg)
+#   1. Load dataset_ddm_full.csv     (01_build_behavioral_dataset.R)
+#   2. Load dataset_eeg_features.csv (02_extract_eeg_features.R)
 #   3. JOIN: replace the NA EEG columns from file 1 with the real values
 #      from file 2, matched on (subject, session, trial)
 #   4. Build subject-level Z_i: per-subject mean of cpp_z, n200_z, theta_z
 #      (consistent with the model in the paper: Z_i enters only the drift
 #      prior, never the DDM likelihood directly)
 #   5. Prepare all data structures required by mcmc_iteration() (functions_DDM.R)
-#   6. Run the sampler, save results for plot_DDM_results.R
+#   6. Run the sampler, save results for 04_plot_real.R and 05_run_competitors_real.R
+#
+#  [FIX — stimulus/response coding] The previous s/d mapping
+#  (stimulus==0 -> s=1, stimulus==180 -> s=2, d = choice as-is) made
+#  "d == s" coincide with the WRONG response on every single trial
+#  (verified against the dataset's own `correct`/`accuracy` columns:
+#  100% agreement that d != s <=> correct == 1 under the old mapping).
+#  Since the model's x=(d,s) cell structure implicitly treats d==s-type
+#  symmetry as meaningful (the whole "correct vs incorrect accumulator"
+#  narrative in the paper), this silently scrambled which accumulator was
+#  which across the entire fit. Fixed by swapping the stimulus->s mapping
+#  so that d==s now coincides with a correct response, and verified
+#  automatically below via stopifnot() against the dataset's own `correct`
+#  column, so a future re-coding of stimulus/choice can't silently repeat
+#  this without the script stopping.
 # =============================================================================
 
-rm(list = ls())
-library(rtdists)
 library(dplyr)
 library(tidyr)
 
-# Force select() (and other common verbs) to always resolve to dplyr,
-# regardless of what else is attached in the session (e.g. MASS)
-select   <- dplyr::select
-filter   <- dplyr::filter
-rename   <- dplyr::rename
-mutate   <- dplyr::mutate
-summarise <- dplyr::summarise
-group_by <- dplyr::group_by
-arrange  <- dplyr::arrange
-
-for (pkg in c("coda", "salso")) {
-  if (!requireNamespace(pkg, quietly = TRUE))
-    message(sprintf("Package '%s' not installed; some diagnostics will be skipped.", pkg))
-}
-
-## Set root_dir to the folder containing dataset_ddm_full.csv and
-## dataset_eeg_features.csv (see data-raw/README.md). Defaults to the
-## repo's data-raw/ folder when run from the repo root; override with
-## Sys.setenv(BAMDDM_DATA_DIR = "...") if needed.
-root_dir <- Sys.getenv("BAMDDM_DATA_DIR", unset = "data-raw")
+args     <- commandArgs(trailingOnly = TRUE)
+SEED     <- if (length(args) >= 1) as.integer(args[1]) else 332L
+root_dir <- Sys.getenv("BAMDDM_DATA", "data")   # folder with the two .csv files
 source(file.path("R", "functions_DDM.R"))
 
 # =============================================================================
 #  STEP 1-3 — LOAD AND MERGE THE TWO DATASETS
 # =============================================================================
 
-cat("=== STEP 1: Loading behavioral dataset (EEG = NA) ===\n")
 df_behavior <- read.csv(file.path(root_dir, "dataset_ddm_full.csv"))
-cat("  Rows:", nrow(df_behavior), " | Columns:", ncol(df_behavior), "\n")
 
-cat("\n=== STEP 2: Loading EEG feature dataset (df_eeg) ===\n")
 eeg_path <- file.path(root_dir, "dataset_eeg_features.csv")
 if (!file.exists(eeg_path)) {
-  stop("File '", eeg_path, "' not found. Run extract_eeg_features_ds002739.R first.")
+  stop("File '", eeg_path, "' not found. Run real_data/02_extract_eeg_features.R first.")
 }
 df_eeg <- read.csv(eeg_path)
-cat("  Rows:", nrow(df_eeg), " | Columns:", ncol(df_eeg), "\n")
 
-cat("\n=== STEP 3: Replacing NA EEG columns with real values from df_eeg ===\n")
 
 # In df_eeg, the key columns are: subject, run (= session), trial,
 # cpp_amplitude, n200_amplitude, theta_power, cpp_z, n200_z, theta_z.
@@ -78,25 +76,36 @@ df_behavior_clean <- df_behavior %>%
 df_full <- df_behavior_clean %>%
   left_join(df_eeg_join, by = c("subject", "session", "trial"))
 
-cat("  Rows after join:", nrow(df_full), "\n")
-cat("  Remaining NA in cpp_z after join:", sum(is.na(df_full$cpp_z)),
-    "/", nrow(df_full), "\n")
-cat("  Remaining NA in n200_z after join:", sum(is.na(df_full$n200_z)),
-    "/", nrow(df_full), "\n")
-cat("  Remaining NA in theta_z after join:", sum(is.na(df_full$theta_z)),
-    "/", nrow(df_full), "\n\n")
+
+# [NEW CHECK] Flag (but do not silently proceed past) an unexpectedly high
+# fraction of unmatched EEG rows. A high NA rate here means many trials
+# fall back to Z=0 in Step 4, which can distort cluster allocation - better
+# to catch it before a 10,000-iteration run than after.
+na_frac_eeg <- mean(is.na(df_full$cpp_z) | is.na(df_full$n200_z) | is.na(df_full$theta_z))
+if (na_frac_eeg > 0.10) {
+  warning(sprintf(
+    "%.1f%% of trials have no matched EEG features after the join. Check the (subject, session, trial) key alignment between dataset_ddm_full.csv and dataset_eeg_features.csv before proceeding.",
+    100 * na_frac_eeg))
+}
+
 
 # =============================================================================
 #  STEP 4 — MODEL-READY FORMAT
 # =============================================================================
 
-cat("=== STEP 4: Preparing dataframe ===\n")
 
 df_clean <- df_full %>%
   dplyr::filter(
     !is.na(rt_ms),
     !is.na(choice),
     !is.na(stimulus),
+    # Same exclusion as for the EEG features: with the race likelihood a
+    # response faster than tau has zero density, so anticipatory responses
+    # must be removed (or modelled with a contaminant component).
+    rt_ms >= 100,
+    rt_ms <= 3000,
+    # choice %in% c(1, 2),
+    # stimulus %in% c(0, 180)
   )
 
 subject_ids <- sort(unique(df_clean$subject))
@@ -111,9 +120,18 @@ df_prepared <- df_clean %>%
     block    = as.integer(session_map[as.character(session)]),
     trial    = as.integer(trial),
     
+    # [FIXED] stimulus originale: 0 / 180 -> s per modello: 1 / 2.
+    # The dataset's own `correct`/`accuracy` columns show that, given
+    # `choice` coded 1/2 as-is, the CORRECT response to stimulus==0 is
+    # choice==2, and the correct response to stimulus==180 is choice==1
+    # (verified: 100% agreement, zero exceptions over 7377 trials). To
+    # make d==s coincide with a correct response (the "own accumulator"
+    # interpretation used throughout the paper's x=(d,s) cell structure),
+    # stimulus 0 must map to s=2 and stimulus 180 must map to s=1 -- the
+    # OPPOSITE of the previous mapping.
     s        = dplyr::case_when(
-      stimulus == 0   ~ 1L,
-      stimulus == 180 ~ 2L,
+      stimulus == 0   ~ 2L,
+      stimulus == 180 ~ 1L,
       TRUE ~ NA_integer_
     ),
     
@@ -123,23 +141,34 @@ df_prepared <- df_clean %>%
   ) %>%
   dplyr::filter(!is.na(s), !is.na(d)) %>%
   dplyr::select(ind, block, trial, s, d, r_time, response,
-                cpp_z, n200_z, theta_z)
+                cpp_z, n200_z, theta_z, correct)   # keep `correct` for the check below
 
-cat("  Trials after filtering:", nrow(df_prepared), "\n")
-cat("  Subjects:", dplyr::n_distinct(df_prepared$ind), "\n")
-cat("  Blocks:", dplyr::n_distinct(df_prepared$block), "\n")
-cat("  Stimuli:", paste(sort(unique(df_prepared$s)), collapse = ", "), "\n")
-cat("  Decisions:", paste(sort(unique(df_prepared$d)), collapse = ", "), "\n\n")
 
+# [NEW CHECK] The DDM likelihood (and the d/decision_index matching fixed in
+# functions_DDM.R) assumes response/decision codes in {1, 2}. If choice were
+# ever coded differently upstream (e.g. {0,1}), the "upper"/"lower" mapping
+# would silently be wrong for every trial. Fail fast instead.
 stopifnot(all(sort(unique(df_prepared$d)) == c(1L, 2L)))
 stopifnot(all(sort(unique(df_prepared$s)) == c(1L, 2L)))
+
+# [NEW CHECK] Verify, against the dataset's own `correct` column, that
+# d == s now coincides with a correct response. This is the check that
+# would have caught the previous inversion immediately: if it ever fails
+# again (e.g. after a future change to the stimulus/choice recoding above),
+# the script stops here instead of silently fitting on scrambled cells.
+agreement <- mean((df_prepared$d == df_prepared$s) == (df_prepared$correct == 1))
+stopifnot(agreement == 1)
+cat(sprintf("Data: %d trials, %d subjects, %d blocks | accuracy %.3f | d==s vs `correct`: %.0f%%\n",
+            nrow(df_prepared), dplyr::n_distinct(df_prepared$ind), dplyr::n_distinct(df_prepared$block),
+            mean(df_prepared$d == df_prepared$s), 100 * agreement))
+
+df_prepared <- df_prepared %>% dplyr::select(-correct)  # drop, not needed downstream
 
 
 # =============================================================================
 #  SUBJECT-LEVEL Z MATRIX
 # =============================================================================
 
-cat("=== Building subject-level Z_i ===\n")
 
 Z_subject <- df_prepared %>%
   group_by(ind) %>%
@@ -156,14 +185,12 @@ Z_matrix <- as.matrix(Z_subject[, c("z_cpp", "z_n200", "z_theta")])
 rownames(Z_matrix) <- Z_subject$ind
 colnames(Z_matrix) <- c("cpp_mean", "n200_mean", "theta_mean")
 
-cat("  Z_matrix dimensions:", nrow(Z_matrix), "x", ncol(Z_matrix), "\n\n")
 
 
 # =============================================================================
 #  STEP 5 — DATA STRUCTURES FOR SAMPLER
 # =============================================================================
 
-cat("=== STEP 5: Building sampler data structures ===\n")
 
 D <- length(sort(unique(df_prepared$d)))
 S <- length(sort(unique(df_prepared$s)))
@@ -206,24 +233,13 @@ mcmc_data <- list(
   Z        = Z_matrix
 )
 
-cat("  N:", N, "\n")
-cat("  D:", D, "\n")
-cat("  S:", S, "\n")
-cat("  R:", R, "\n")
-cat("  nX:", nX, "\n")
-cat("  p:", p, "\n")
-cat("  class x_idx:", class(mcmc_data$x_idx), "\n")
-cat("  x_idx table:\n")
-print(table(mcmc_data$x_idx))
-cat("\n")
 
 # =============================================================================
 #  STEP 6 — CONFIGURATION, HYPERPARAMETERS, INITIALIZATION
 # =============================================================================
 
-cat("=== STEP 6: Model configuration ===\n")
 
-K_chosen <- 10   # as fixed in the paper's Application (Section 6)
+K_chosen <- 10   # as fixed in the paper's application (Section 5)
 
 cfg <- list(
   n_subjects   = N,
@@ -251,8 +267,8 @@ hyper <- list(
   alpha0 = rep(0.1 / cfg$n_clusters, cfg$n_clusters),
   
   # Normal prior on alpha_k; Inverse-Gamma on sigma_k^2 (scalar)
-  mu0    = 0,
-  sigma0 = 1.0,
+  mu0    = 2,      # drift scale of the race model (drifts ~ 1-5)
+  sigma0 = 2.0,
   a0     = 2,
   b0     = 1,
   sigma_min = 0.05,
@@ -274,18 +290,19 @@ hyper <- list(
   v_eta = 1
 )
 
-cat("  K =", hyper$K, " | tau_max =", hyper$tau_max,
-    " | boundary range = [", hyper$u_b, ",", hyper$v_b, "]\n\n")
+
+# ---- Index cache for the likelihood (built once) ----
+mcmc_data <- prepare_race_data(mcmc_data, hyper)
 
 # ---- Initialization ----
-set.seed(123)
+set.seed(SEED)
+min_rt <- mcmc_data$cache$min_rt
 
 params <- list(
-  # tau is a length-N vector (one value per subject)
-  tau   = runif(hyper$N, 0.12, 0.30),
+  # tau is a length-N vector (one value per subject); must be below each
+  # subject's fastest response, otherwise the likelihood is zero
+  tau   = pmin(runif(hyper$N, 0.12, 0.30), 0.5 * min_rt, 0.9 * hyper$tau_max),
   
-  beta  = matrix(rnorm(hyper$K * hyper$p, 0, 0.2), nrow = hyper$K, ncol = hyper$p),
-  gamma = matrix(rbinom(hyper$K * hyper$p, 1, 0.5), nrow = hyper$K, ncol = hyper$p),
   eta   = rep(0.5, hyper$p),
   
   # delta indexed as [N, nX, R] (no longer [N,D,R] with S
@@ -295,7 +312,6 @@ params <- list(
   
   ci    = sample(seq_len(hyper$K), hyper$N, replace = TRUE),
   omega = as.numeric(rdirichlet(rep(1, hyper$K), n_components = hyper$K)),
-  alpha = rnorm(hyper$K, 0, 0.3),
   
   # sigma2 is a length-K vector (scalar variance per cluster)
   sigma2 = 1 / rgamma(hyper$K, shape = hyper$a0, rate = hyper$b0),
@@ -307,9 +323,12 @@ params <- list(
   a2 = rgamma(hyper$K, shape = hyper$kappa2, rate = hyper$lambda2)
 )
 
+params$alpha <- rnorm(hyper$K, 0, 0.3)
+params$beta  <- matrix(0, hyper$K, hyper$p)
+params$gamma <- matrix(0L, hyper$K, hyper$p)
+
 proposal_sd <- list(
   tau     = 0.05,
-  beta    = 0.01,
   delta   = 0.5,
   b       = 0.75,    # logit scale, not the physical scale of b
   a_shape = 0.10      # random walk on log(a1), log(a2)
@@ -320,7 +339,6 @@ proposal_sd <- list(
 #  STEP 7 — STORAGE
 # =============================================================================
 
-cat("=== STEP 7: Allocating posterior storage ===\n")
 
 n_iter <- cfg$our_n_iter
 
@@ -334,16 +352,13 @@ samples <- list(
   a2     = matrix(0,  nrow = n_iter, ncol = hyper$K),
   b      = array(0,   dim = c(hyper$nX, hyper$K, hyper$R, n_iter)),
   delta  = array(0,   dim = c(hyper$N,  hyper$nX, hyper$R, n_iter)),
-  beta   = array(0,   dim = c(hyper$K,  hyper$p, n_iter)),
-  gamma  = array(0,   dim = c(hyper$K,  hyper$p, n_iter)),
+  beta   = array(0,   dim = c(hyper$K, hyper$p, n_iter)),
+  gamma  = array(0,   dim = c(hyper$K, hyper$p, n_iter)),
+  loglik_subj = matrix(NA_real_, nrow = n_iter, ncol = hyper$N),   # for WAIC / LOO
   tau_mean = numeric(n_iter),
   b_mean   = numeric(n_iter)
 )
 
-cat(sprintf("  Estimated memory for delta: %.1f MB\n",
-            prod(dim(samples$delta)) * 8 / 1e6))
-cat(sprintf("  Estimated memory for b:     %.1f MB\n\n",
-            prod(dim(samples$b)) * 8 / 1e6))
 
 
 # =============================================================================
@@ -352,9 +367,6 @@ cat(sprintf("  Estimated memory for b:     %.1f MB\n\n",
 
 acceptance_tracker <- track_acceptance_rates()
 
-cat("=== STEP 8: Starting MCMC ===\n")
-cat("  Iterations:", n_iter, " | Burn-in:", cfg$our_burn_in,
-    " | Thin:", cfg$our_thin, "\n\n")
 
 t_start <- Sys.time()
 
@@ -379,28 +391,30 @@ for (iter in seq_len(n_iter)) {
   samples$delta[, , , iter] <- params$delta
   samples$beta[, , iter]   <- params$beta
   samples$gamma[, , iter]  <- params$gamma
+  if (iter > cfg$our_burn_in && (iter - cfg$our_burn_in - 1) %% cfg$our_thin == 0)   # same draws as post_idx
+    samples$loglik_subj[iter, ] <- subject_loglik_all(params, mcmc_data, hyper)
   samples$tau_mean[iter]   <- mean(params$tau)
   samples$b_mean[iter]     <- mean(params$b)
   
   if (iter %% 100 == 0) {
-    
-    elapsed <- difftime(Sys.time(), t_start, units = "mins")
-    cat(sprintf("--- Iter %d / %d  (%.1f min elapsed) ---\n",
-                iter, n_iter, elapsed))
-    
-    # Adaptive tuning ONLY during burn-in
-    if (iter <= cfg$our_burn_in) {
-      
-      proposal_sd <- adaptive_tuning(
-        acceptance_tracker,
-        proposal_sd,
-        target_rate = 0.30
-      )
-    }
+    rates <- unlist(acceptance_tracker$get_rates())
+    sizes <- sort(tabulate(params$ci, nbins = hyper$K), decreasing = TRUE)
+    cat(sprintf("iter %5d/%d | %5.1f min | %s | K occ %d [%s] | acc %s\n",
+                iter, n_iter, as.numeric(difftime(Sys.time(), t_start, units = "mins")),
+                if (iter <= cfg$our_burn_in) "burn-in" else "sampling",
+                sum(sizes > 0), paste(sizes[sizes > 0], collapse = "-"),
+                paste(sprintf("%s %.0f%%", names(rates), 100 * rates), collapse = ", ")))
+    # adaptive tuning only during burn-in (rates above: last 100 iterations;
+    # after burn-in: cumulative since the end of burn-in)
+    if (iter <= cfg$our_burn_in)
+      proposal_sd <- adaptive_tuning(acceptance_tracker, proposal_sd, target_rate = 0.30)
   }
 }
 
-cat("\nMCMC completed in", round(difftime(Sys.time(), t_start, units = "mins"), 1), "minutes.\n\n")
+runtime_min <- as.numeric(difftime(Sys.time(), t_start, units = "mins"))
+cat(sprintf("\nMCMC done in %.1f min. Post-burn-in rates below.\n", runtime_min))
+acceptance_tracker$print_rates()
+
 
 
 # =============================================================================
@@ -410,40 +424,17 @@ cat("\nMCMC completed in", round(difftime(Sys.time(), t_start, units = "mins"), 
 post_idx <- seq(cfg$our_burn_in + 1, n_iter, by = cfg$our_thin)
 if (length(post_idx) == 0) stop("No posterior samples retained. Check burn-in/thin settings.")
 
-cat(sprintf("Posterior samples retained: %d\n", length(post_idx)))
-
-# ---- Convergence diagnostics ----
-cat("\n--- Convergence Diagnostics ---\n")
-if (requireNamespace("coda", quietly = TRUE)) {
-  alpha_chain  <- coda::mcmc(samples$alpha[post_idx, ],  start = cfg$our_burn_in + 1, thin = cfg$our_thin)
-  omega_chain  <- coda::mcmc(samples$omega[post_idx, ],  start = cfg$our_burn_in + 1, thin = cfg$our_thin)
-  sigma2_chain <- coda::mcmc(samples$sigma2[post_idx, ], start = cfg$our_burn_in + 1, thin = cfg$our_thin)
-  
-  cat("ESS alpha_k:",  round(coda::effectiveSize(alpha_chain), 0), "\n")
-  cat("ESS omega_k:",  round(coda::effectiveSize(omega_chain), 0), "\n")
-  cat("ESS sigma2_k:", round(coda::effectiveSize(sigma2_chain), 0), "\n")
-  
-  geweke_alpha <- coda::geweke.diag(alpha_chain)
-  cat("Geweke z-scores for alpha_k (|z|<2 suggests convergence):\n")
-  print(round(geweke_alpha$z, 3))
-} else {
-  cat("Install 'coda' for ESS/Geweke diagnostics.\n")
-}
 
 # ---- Label-switching: PSM + salso ----
-cat("\n--- Cluster Assignment (label-switching corrected) ---\n")
 ci_post <- samples$ci[post_idx, , drop = FALSE]
 
 if (requireNamespace("salso", quietly = TRUE)) {
-  psm <- salso::psm(ci_post)
-  ci_final <- salso::salso(psm)
-  cat("Cluster sizes (salso):", table(ci_final), "\n")
+  set.seed(2026)   # salso is randomised
+  ci_final <- as.integer(salso::salso(ci_post, loss = "binder", maxNClusters = hyper$K))
 } else {
-  cat("Package 'salso' not installed; falling back to MAP.\n")
   ci_final <- apply(ci_post, 2, function(x) {
     ux <- unique(x); ux[which.max(tabulate(match(x, ux)))]
   })
-  cat("Cluster sizes (MAP):", table(ci_final), "\n")
 }
 
 
@@ -453,6 +444,7 @@ if (requireNamespace("salso", quietly = TRUE)) {
 
 fit_real <- list(
   model     = "BAM-DDM_real_ds002739",
+  seed      = SEED,
   samples   = samples,
   x_map     = x_map,
   ci_final  = ci_final,
@@ -466,10 +458,10 @@ fit_real <- list(
   )
 )
 
-results_dir <- Sys.getenv("BAMDDM_RESULTS_DIR", unset = "results")
-if (!dir.exists(results_dir)) dir.create(results_dir, recursive = TRUE)
 save(fit_real, cfg, hyper, df_prepared, mcmc_data,
-     file = file.path(results_dir, "real_data_BAM_DDM_ds002739.RData"))
+     file = file.path(root_dir, sprintf("real_data_BAM_DDM_%d.RData", SEED)))
 
-cat("\nDone. Results saved to real_data_BAM_DDM_ds002739.RData\n")
+cat(sprintf("salso partition: %d clusters, sizes [%s]\nSaved: real_data_BAM_DDM_%d.RData\n",
+            length(unique(ci_final)), paste(sort(table(ci_final), decreasing = TRUE), collapse = "-"),
+            SEED))
 
