@@ -24,7 +24,7 @@ simulation/                 simulation study (Section 6)
   plot_variable_selection.R   variable-selection figure
   export_sim_results.R        writes the lightweight results/simulation/ files
   reproduce_simulation_results.R  all Section 6 results from results/simulation/
-  plot_sim_data.R             Figure 7 (example accumulation paths)
+  plot_sim_data.R             Figure 7 (schematic accumulation paths)
 
 real_data/                  application to OpenNeuro ds002739 (Section 5, Appendices C and D)
   01_build_behavioral_dataset.R
@@ -34,8 +34,9 @@ real_data/                  application to OpenNeuro ds002739 (Section 5, Append
   05_run_competitors_real.R   TS and SH on the same data (Appendix D)
 
 results/simulation/         per-replicate results of the simulation study
+results/real_data/          partition, PSM, figure data and tables of the application
 data-raw/                   how to obtain the raw data (no data in the repository)
-figures/                    Figure 1 (hand-drawn)
+figures/                    Figure 1 (hand-drawn) and Figure 7
 ```
 
 All scripts are run from the repository root (open `BAM-DDM.Rproj`, or
@@ -91,7 +92,10 @@ Rscript real_data/05_run_competitors_real.R 332 # TS, SH and the tables of Appen
 ```
 
 Data and fits go to `data/`, figures and tables to `output/real_data/`
-(both ignored by Git). Set `BAMDDM_RAW` and `BAMDDM_DATA` to use other
+(both ignored by Git). The posterior draws are not in the repository because
+of their size; the partition, the posterior similarity matrix, the data behind
+every figure and the tables of the paper's run are in `results/real_data/`
+(see its README), so the results can be checked without re-running the MCMC. Set `BAMDDM_RAW` and `BAMDDM_DATA` to use other
 folders.
 
 ## License

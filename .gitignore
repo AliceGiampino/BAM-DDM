@@ -5,6 +5,7 @@ data-raw/*
 !data-raw/README.md
 *.csv
 !results/simulation/*.csv
+!results/real_data/*.csv
 *.mat
 *.RData
 *.rds

@@ -4,7 +4,8 @@
 #  Input : <DATA_DIR>/real_data_BAM_DDM_<CHAIN>.RData (03_run_bamddm_real.R;
 #          the chain reported in the paper is given as argument)
 #          R/functions_DDM.R (for race_sim)
-#  Output: output/real_data/plots_chain_<CHAIN>/
+#  Output: output/real_data/plots_chain_<CHAIN>/ (figures) and
+#          results/real_data/*.csv (data behind the figures, committed)
 #  Usage, from the repository root:  Rscript real_data/04_plot_real.R 332
 #
 #    observed_data        observed response proportions (top) and mean RTs (bottom)
@@ -16,7 +17,6 @@
 #    rt_by_cluster        observed mean RT by cluster
 #    eeg_by_cluster       subject-level EEG covariates by cluster
 #    ppc_rt, ppc_resp     posterior predictive checks (same race model)
-#    pip_by_cluster.csv   posterior inclusion probabilities and beta
 #
 #  Coding (as in 03_run_bamddm_real.R): s = 1 left-motion, s = 2 right-motion;
 #  d = 1 left response, d = 2 right response; d == s is a correct response.
@@ -362,28 +362,6 @@ p_eeg <- ggplot(eeg_df, aes(cluster, value, fill = cluster)) +
 save_plot(p_eeg, "eeg_by_cluster", 10, 5)
 
 
-# =============================================================================
-#  TABLE — Posterior inclusion probabilities and coefficients (relabeled)
-# =============================================================================
-
-pip_table <- bind_rows(lapply(seq_len(K_hat), function(k) {
-  bind_rows(lapply(seq_len(n_class), function(cc) {
-    g <- b <- matrix(NA_real_, n_post, p)
-    for (m in seq_len(n_post)) {
-      rk <- raw_for_ref[m, k]
-      if (MODEL_VERSION == 1) {
-        g[m, ] <- smp$gamma[rk, , post_idx[m]]; b[m, ] <- smp$beta[rk, , post_idx[m]]
-      } else {
-        g[m, ] <- smp$gamma[rk, , cc, post_idx[m]]; b[m, ] <- smp$beta[rk, , cc, post_idx[m]]
-      }
-    }
-    data.frame(cluster = cl_levels[k],
-               class = if (MODEL_VERSION == 1) "All cells" else class_labels[cc],
-               covariate = cov_names, PIP = colMeans(g),
-               beta_mean = colMeans(b), beta_lo = apply(b, 2, q_lo), beta_hi = apply(b, 2, q_hi))
-  }))
-}))
-write.csv(pip_table, file.path(out_dir, "pip_by_cluster.csv"), row.names = FALSE)
 
 
 # =============================================================================
@@ -474,3 +452,26 @@ lppd   <- sum(apply(ll, 2, function(x) max(x) + log(mean(exp(x - max(x))))))
 p_waic <- sum(apply(ll, 2, var))
 waic   <- c(waic = -2 * (lppd - p_waic), lppd = lppd, p_waic = p_waic)
 
+
+
+# =============================================================================
+#  EXPORT — data behind the figures, to results/real_data/ (committed to the
+#  repository, so the figures can be checked without the posterior draws)
+# =============================================================================
+
+res_dir <- file.path("results", "real_data")
+dir.create(res_dir, showWarnings = FALSE, recursive = TRUE)
+wcsv <- function(x, name) write.csv(x, file.path(res_dir, paste0(name, ".csv")), row.names = FALSE)
+
+wcsv(data.frame(subject = seq_len(N), cluster = ci_plot), "partition")
+psm_out <- round(psm_mat, 4); dimnames(psm_out) <- list(NULL, paste0("s", seq_len(N)))
+wcsv(psm_out, "psm")
+wcsv(drift_df,    "drift_by_cluster")
+wcsv(boundary_df, "boundary_by_cluster")
+wcsv(weights_df,  "weights")
+wcsv(sizes_df[, c("cluster", "n")], "sizes")
+wcsv(tr_omega,    "trace_omega")
+wcsv(rt_cluster,  "rt_by_cluster")
+wcsv(eeg_df,      "eeg_by_cluster")
+wcsv(ppc_df,      "ppc")
+cat("Saved figure data in", res_dir, "\n")

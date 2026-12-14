@@ -14,14 +14,15 @@
 #    3. predictive fit (RMSE on mean RT and accuracy) of the three models
 #    4. WAIC of BAM-DDM vs SH (same conditional likelihood, per subject)
 #
-#  Cluster-indexed BAM-DDM quantities are summarised at the subject level
-#  (draw by draw, the parameters of the cluster the subject belongs to), then
-#  averaged over the members of each salso cluster: label-switching invariant,
-#  no relabeling needed.
+#  Cluster-specific coefficients and PIPs are summarised after the
+#  per-iteration relabeling of Section 4.1 (same as 04_plot_real.R); the
+#  predictive fit uses, for each subject, the boundaries of the cluster it
+#  belongs to at each draw.
 #
 #  Input : <DATA_DIR>/real_data_BAM_DDM_<CHAIN>.RData  (03_run_bamddm_real.R)
 #  Output: <OUT_DIR>/results_competitors_real.rds, tab_contingency.tex,
-#          tab_beta.tex, tab_fit.tex
+#          tab_beta.tex, tab_fit.tex; compact copies (csv + tex) in
+#          results/real_data/
 #
 #  Usage, from the repository root:
 #    Rscript real_data/05_run_competitors_real.R            # chain 332
@@ -73,27 +74,32 @@ cat(sprintf("BAM-DDM (chain %s): %d clusters, sizes %s\n", CHAIN, K_hat,
 delta_bam <- apply(smp$delta[, , , post_idx, drop = FALSE], 1:3, mean)   # N x nX x R
 tau_bam   <- colMeans(smp$tau[post_idx, , drop = FALSE])
 
-b_bam      <- array(0, c(N, nX, R))       # boundaries of the subject's own cluster
-beta_subj  <- matrix(0, N, p)
-gamma_subj <- matrix(0, N, p)
-beta_draws <- array(NA_real_, c(n_post, N, p))
+b_bam <- array(0, c(N, nX, R))            # boundaries of the subject's own cluster
 for (m in seq_len(n_post)) {
   it <- post_idx[m]; cm <- smp$ci[it, ]
   for (i in seq_len(N)) b_bam[i, , ] <- b_bam[i, , ] + smp$b[, cm[i], , it]
-  beta_draws[m, , ] <- smp$beta[cm, , it]
-  gamma_subj <- gamma_subj + smp$gamma[cm, , it]
 }
-b_bam      <- b_bam / n_post
-beta_subj  <- apply(beta_draws, c(2, 3), mean)
-gamma_subj <- gamma_subj / n_post
+b_bam <- b_bam / n_post
 
-# per-cluster summaries: average over the cluster's members
+# per-iteration relabeling (Section 4.1): raw_for_ref[m, k] = sampler component
+# matched to cluster k of the salso partition at draw m (Hungarian algorithm on
+# subject overlap), exactly as in 04_plot_real.R
+raw_for_ref <- matrix(NA_integer_, n_post, K_hat)
+for (m in seq_len(n_post)) {
+  overlap <- matrix(vapply(seq_len(K), function(rk)
+    tabulate(ci_bam[ci_post[m, ] == rk], nbins = K_hat), numeric(K_hat)), nrow = K_hat)
+  raw_for_ref[m, ] <- as.integer(clue::solve_LSAP(overlap, maximum = TRUE))
+}
+
+# per-cluster summaries of beta and PIP from the relabeled draws
 beta_tab_bam <- do.call(rbind, lapply(seq_len(K_hat), function(k) {
-  mem <- which(ci_bam == k)
-  bd  <- apply(beta_draws[, mem, , drop = FALSE], c(1, 3), mean)   # draws x p
-  data.frame(Cluster = k, Size = length(mem), Covariate = covariate_names,
+  bd <- t(vapply(seq_len(n_post), function(m) smp$beta[raw_for_ref[m, k], , post_idx[m]], numeric(p)))
+  gd <- t(vapply(seq_len(n_post), function(m) smp$gamma[raw_for_ref[m, k], , post_idx[m]], numeric(p)))
+  bd <- matrix(bd, n_post, p); gd <- matrix(gd, n_post, p)
+  data.frame(Cluster = k, Size = sum(ci_bam == k), Covariate = covariate_names,
              beta_mean = colMeans(bd), beta_sd = apply(bd, 2, sd),
-             pip = colMeans(gamma_subj[mem, , drop = FALSE]))
+             beta_lo = apply(bd, 2, quantile, 0.025), beta_hi = apply(bd, 2, quantile, 0.975),
+             pip = colMeans(gd))
 }))
 
 
@@ -118,6 +124,8 @@ if (!is.null(cache$fit_ts) && !is.null(cache$fit_sh)) {
   sh_beta  <- fit_sh$beta_draws; sh_gamma <- fit_sh$gamma_draws; sh_ll <- fit_sh$loglik_subj
   beta_tab_sh <- data.frame(Covariate = covariate_names,
                             beta_mean = colMeans(sh_beta), beta_sd = apply(sh_beta, 2, sd),
+                            beta_lo = apply(sh_beta, 2, quantile, 0.025),
+                            beta_hi = apply(sh_beta, 2, quantile, 0.975),
                             pip = colMeans(sh_gamma))
 } else {
 
@@ -179,6 +187,8 @@ cat("Post-burn-in acceptance rates:\n"); tracker$print_rates()
 
 beta_tab_sh <- data.frame(Covariate = covariate_names,
                           beta_mean = colMeans(sh_beta), beta_sd = apply(sh_beta, 2, sd),
+                          beta_lo = apply(sh_beta, 2, quantile, 0.025),
+                          beta_hi = apply(sh_beta, 2, quantile, 0.975),
                           pip = colMeans(sh_gamma))
 
 fit_sh <- list(beta_draws = sh_beta, gamma_draws = sh_gamma, loglik_subj = sh_ll,
@@ -276,6 +286,7 @@ cat("\n"); print(round(waic_tab, 1))
 # =============================================================================
 
 f3 <- function(x) formatC(x, format = "f", digits = 3)
+f2 <- function(x) formatC(x, format = "f", digits = 2)
 pretty_cov <- c(cpp_mean = "CPP", n200_mean = "N200", theta_mean = "Frontal theta")
 cov_tex <- function(x) ifelse(x %in% names(pretty_cov), pretty_cov[x], gsub("_", "\\\\_", x))
 
@@ -287,13 +298,14 @@ tex_contingency <- c(
   "\\bottomrule", "\\end{tabular}")
 
 tex_beta <- c(
-  "\\begin{tabular}{llrrr}", "\\toprule",
-  "Model & Covariate & $\\hat\\beta$ & SD & PIP \\\\", "\\midrule",
+  "\\begin{tabular}{llrrcr}", "\\toprule",
+  "Model & Covariate & $\\hat\\beta$ & SD & 95\\% interval & PIP \\\\", "\\midrule",
   with(beta_tab_bam, paste0("BAM-DDM, C", Cluster, " ($n=", Size, "$) & ", cov_tex(Covariate), " & ",
-                            f3(beta_mean), " & ", f3(beta_sd), " & ", f3(pip), " \\\\")),
+                            f3(beta_mean), " & ", f3(beta_sd), " & [", f2(beta_lo), ", ", f2(beta_hi),
+                            "] & ", f3(pip), " \\\\")),
   "\\midrule",
   with(beta_tab_sh, paste0("SH & ", cov_tex(Covariate), " & ", f3(beta_mean), " & ", f3(beta_sd),
-                           " & ", f3(pip), " \\\\")),
+                           " & [", f2(beta_lo), ", ", f2(beta_hi), "] & ", f3(pip), " \\\\")),
   "\\bottomrule", "\\end{tabular}")
 
 tex_fit <- c("\\begin{tabular}{lrr}", "\\toprule", "Model & RMSE (RT, s) & RMSE (Acc) \\\\", "\\midrule",
@@ -312,3 +324,18 @@ saveRDS(list(chain = CHAIN, ci_bam = ci_bam, K_hat = K_hat,
              sampler = "v1 (race_loglik)", date = Sys.time()),
         file.path(OUT_DIR, "results_competitors_real.rds"))
 cat("\nSaved results and LaTeX tables in", OUT_DIR, "\n")
+
+# compact copies committed to the repository (results/real_data/)
+res_dir <- file.path("results", "real_data")
+dir.create(res_dir, showWarnings = FALSE, recursive = TRUE)
+write.csv(rbind(cbind(Model = "BAM-DDM", beta_tab_bam),
+                cbind(Model = "SH", Cluster = NA, Size = N,
+                      beta_tab_sh)[, c("Model", names(beta_tab_bam))]),
+          file.path(res_dir, "beta_pip.csv"), row.names = FALSE, na = "")
+write.csv(fit_tab, file.path(res_dir, "fit_comparison.csv"), row.names = FALSE)
+write.csv(data.frame(Model = rownames(waic_tab), waic_tab, row.names = NULL),
+          file.path(res_dir, "waic.csv"), row.names = FALSE)
+write.csv(as.data.frame.matrix(contingency_tab), file.path(res_dir, "contingency_bam_ts.csv"))
+file.copy(file.path(OUT_DIR, c("tab_contingency.tex", "tab_beta.tex", "tab_fit.tex")), res_dir,
+          overwrite = TRUE)
+cat("Saved tables in", res_dir, "\n")
