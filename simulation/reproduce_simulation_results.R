@@ -37,7 +37,7 @@ for (sc in CLUSTERED) {
   s <- sub_of(sc)
   boxplot(list("BAM-DDM" = s$ARI_bam, "TS" = s$ARI_ts), main = sc,
           ylab = "Adjusted Rand Index", ylim = c(ylo, 1), col = COL[c("bam", "ts")])
-  abline(h = 0, lty = 2, col = "darkgray")
+  # abline(h = 0, lty = 2, col = "darkgray")
 }
 dev.off()
 

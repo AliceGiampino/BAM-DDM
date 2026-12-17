@@ -231,7 +231,7 @@ plot_ari_comparison <- function(df, file = "ari_comparison.pdf",
             main = scenario_label(sc), ylab = "Adjusted Rand Index",
             ylim = c(min(0, df$ARI_twostage, df$ARI_bamddm, na.rm = TRUE), 1),
             col = c("steelblue", "lightgray"))
-    abline(h = 0, lty = 2, col = "darkgray")   # ARI < 0: agreement below chance
+    # abline(h = 0, lty = 2, col = "darkgray")   # ARI < 0: agreement below chance
   }
   dev.off()
 }
