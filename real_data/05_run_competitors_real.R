@@ -97,7 +97,7 @@ beta_tab_bam <- do.call(rbind, lapply(seq_len(K_hat), function(k) {
   gd <- t(vapply(seq_len(n_post), function(m) smp$gamma[raw_for_ref[m, k], , post_idx[m]], numeric(p)))
   bd <- matrix(bd, n_post, p); gd <- matrix(gd, n_post, p)
   data.frame(Cluster = k, Size = sum(ci_bam == k), Covariate = covariate_names,
-             beta_mean = colMeans(bd), beta_sd = apply(bd, 2, sd),
+             beta_mean = colMeans(bd),                beta_sd = apply(bd, 2, sd),
              beta_lo = apply(bd, 2, quantile, 0.025), beta_hi = apply(bd, 2, quantile, 0.975),
              pip = colMeans(gd))
 }))
